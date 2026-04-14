@@ -961,7 +961,7 @@ class F90Indenter(object):
     and updates the indentation.
     """
 
-    def __init__(self, scope_parser, first_indent, rel_indent, filename):
+    def __init__(self, scope_parser, first_indent, rel_indent, filename, indent_case=False):
         # scopes / subunits:
         self._scope_storage = []
         # indents for all fortran lines:
@@ -973,6 +973,7 @@ class F90Indenter(object):
 
         self._filename = filename
         self._aligner = F90Aligner(filename)
+        self._indent_case = indent_case
 
         # no lines have been processed yet:
         self._initial = True
@@ -1127,7 +1128,13 @@ class F90Indenter(object):
 
             line_indents = [ind + indents[-1] for ind in line_indents]
 
-            indents.append(rel_ind + indents[-1])
+            # SELECT CASE/RANK/TYPE (scope index 2): push double indent when
+            # indent_case is active so that CASE lines land one level below
+            # the SELECT statement and the body lands two levels below.
+            if self._indent_case and what_new == 2:
+                indents.append(2 * rel_ind + indents[-1])
+            else:
+                indents.append(rel_ind + indents[-1])
 
         elif (not is_new) and (is_con or is_end):
             valid = valid_con if is_con else valid_end
@@ -1139,9 +1146,18 @@ class F90Indenter(object):
                 )
             else:
                 if len(indents) > 1 or self._initial:
-                    line_indents = [
-                        ind + indents[-2 + self._initial] for ind in line_indents
-                    ]
+                    # CASE/RANK/TYPE IS/CLASS IS (continue index 2): when
+                    # indent_case is active, offset one extra level so that
+                    # CASE lands between SELECT and the body.
+                    if self._indent_case and is_con and what_con == 2:
+                        line_indents = [
+                            ind + indents[-2 + self._initial] + rel_ind
+                            for ind in line_indents
+                        ]
+                    else:
+                        line_indents = [
+                            ind + indents[-2 + self._initial] for ind in line_indents
+                        ]
 
             if is_end and valid:
                 if len(indents) > 1:
@@ -2129,6 +2145,7 @@ def reformat_ffile(
     indent_fypp=True,
     indent_mod=True,
     align_assignments=False,
+    indent_case=False,
 ):
     """main method to be invoked for formatting a Fortran file."""
 
@@ -2198,6 +2215,7 @@ def reformat_ffile(
             orig_filename,
             indent_fypp,
             indent_mod,
+            indent_case,
         )
 
     # 3) align consecutive assignments
@@ -2226,6 +2244,7 @@ def reformat_ffile_combined(
     orig_filename=None,
     indent_fypp=True,
     indent_mod=True,
+    indent_case=False,
 ):
 
     if not orig_filename:
@@ -2255,7 +2274,7 @@ def reformat_ffile_combined(
     indent_special = 0
 
     if impose_indent:
-        indenter = F90Indenter(scope_parser, first_indent, indent_size, orig_filename)
+        indenter = F90Indenter(scope_parser, first_indent, indent_size, orig_filename, indent_case)
     else:
         indent_special = 3
 
@@ -3015,6 +3034,7 @@ def process_args(args):
     args_out["indent_fypp"] = not args.disable_fypp
     args_out["indent_mod"] = not args.disable_indent_mod
     args_out["align_assignments"] = args.align_assignments
+    args_out["indent_case"] = args.indent_case
 
     return args_out
 
@@ -3167,6 +3187,12 @@ def get_arg_parser(args={}):
         action="store_true",
         default=False,
         help="align consecutive assignment statements at their '=' sign",
+    )
+    parser.add_argument(
+        "--indent-case",
+        action="store_true",
+        default=False,
+        help="indent CASE/RANK/TYPE IS/CLASS IS statements one level relative to SELECT",
     )
     parser.add_argument(
         "--strict-indent",

@@ -149,6 +149,49 @@ class FprettifyUnitTestCase(FprettifyTestCase):
         outstring5 = "ptr => target\nx       = 1\nlongvar = 2"
         self.assert_fprettify_result(["--align-assignments"], instring5, outstring5)
 
+    def test_indent_case(self):
+        """test --indent-case: CASE/RANK/TYPE IS/CLASS IS indented one level below SELECT"""
+
+        instring = "select case(x)\ncase(1)\ny=1\ncase(2)\ny=2\ncase default\ny=0\nend select"
+
+        # default: case at same column as select case
+        outstring_default = (
+            "select case (x)\ncase (1)\n   y = 1\ncase (2)\n   y = 2\ncase default\n   y = 0\nend select"
+        )
+        self.assert_fprettify_result([], instring, outstring_default)
+
+        # with --indent-case: case indented one level, body two levels
+        outstring_indented = (
+            "select case (x)\n"
+            "   case (1)\n"
+            "      y = 1\n"
+            "   case (2)\n"
+            "      y = 2\n"
+            "   case default\n"
+            "      y = 0\n"
+            "end select"
+        )
+        self.assert_fprettify_result(["--indent-case"], instring, outstring_indented)
+
+        # nested select case with --indent-case
+        instring2 = (
+            "select case(x)\ncase(1)\nselect case(y)\ncase(10)\nz=1\ncase(20)\nz=2\nend select\ncase(2)\nz=0\nend select"
+        )
+        outstring2 = (
+            "select case (x)\n"
+            "   case (1)\n"
+            "      select case (y)\n"
+            "         case (10)\n"
+            "            z = 1\n"
+            "         case (20)\n"
+            "            z = 2\n"
+            "      end select\n"
+            "   case (2)\n"
+            "      z = 0\n"
+            "end select"
+        )
+        self.assert_fprettify_result(["--indent-case"], instring2, outstring2)
+
     def test_indent(self):
         """simple test for indent options -i in [0, 3, 4]"""
 
