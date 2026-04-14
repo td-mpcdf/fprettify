@@ -117,6 +117,38 @@ class FprettifyUnitTestCase(FprettifyTestCase):
             ["--whitespace-intrinsics", "false"], instring, outstring_no_kw
         )
 
+    def test_align_assignments(self):
+        """test --align-assignments: consecutive assignments aligned at '=' sign"""
+
+        # default: no cross-line alignment
+        instring = "x=1\nlongvar=2\ntiny=3"
+        outstring_default = "x = 1\nlongvar = 2\ntiny = 3"
+        self.assert_fprettify_result([], instring, outstring_default)
+
+        # with flag: all '=' aligned to the widest LHS
+        outstring_aligned = "x       = 1\nlongvar = 2\ntiny    = 3"
+        self.assert_fprettify_result(["--align-assignments"], instring, outstring_aligned)
+
+        # blank line breaks a group into two independent groups
+        instring2 = "x=1\nlongvar=2\n\nalpha=10\nbeta_long=20\ngamma=30"
+        outstring2 = "x       = 1\nlongvar = 2\n\nalpha     = 10\nbeta_long = 20\ngamma     = 30"
+        self.assert_fprettify_result(["--align-assignments"], instring2, outstring2)
+
+        # different indent levels form separate groups
+        instring3 = "if(cond)then\nx=1\nlongvar=2\nend if"
+        outstring3 = "if (cond) then\n   x       = 1\n   longvar = 2\nend if"
+        self.assert_fprettify_result(["--align-assignments"], instring3, outstring3)
+
+        # relational operators (==) are not confused with assignments
+        instring4 = "x=1\nlongvar=2\nif(x==1)then\nend if"
+        outstring4 = "x       = 1\nlongvar = 2\nif (x == 1) then\nend if"
+        self.assert_fprettify_result(["--align-assignments"], instring4, outstring4)
+
+        # pointer assignments (=>) are not grouped with regular assignments
+        instring5 = "ptr=>target\nx=1\nlongvar=2"
+        outstring5 = "ptr => target\nx       = 1\nlongvar = 2"
+        self.assert_fprettify_result(["--align-assignments"], instring5, outstring5)
+
     def test_indent(self):
         """simple test for indent options -i in [0, 3, 4]"""
 

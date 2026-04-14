@@ -2030,6 +2030,85 @@ def reformat_inplace(
                 outfile.write(newfile.getvalue())
 
 
+def _align_consecutive_assignments(text):
+    """Align runs of consecutive assignment lines so that '=' signs share a column.
+
+    A run is a maximal sequence of adjacent lines that all have the same
+    indentation and each contain exactly one top-level '=' (i.e. not ==, <=,
+    >=, /=, =>) that is not inside parentheses, brackets, or string literals,
+    and where neither line is a continuation line (trailing or leading &).
+    Runs of length ≥ 2 are aligned; single lines are left unchanged.
+    """
+
+    def find_top_level_eq(line):
+        """Return absolute column index of the top-level assignment '=', or -1."""
+        stripped = line.lstrip()
+        if not stripped or stripped[0] in ("!", "#", "&"):
+            return -1
+        # skip continuation lines (trailing & before optional comment)
+        code = stripped.split("!")[0].rstrip()
+        if code.endswith("&"):
+            return -1
+        indent = len(line) - len(stripped)
+        level = 0
+        in_str = None
+        for i, ch in enumerate(stripped):
+            if in_str:
+                if ch == in_str:
+                    in_str = None
+                continue
+            if ch in ('"', "'"):
+                in_str = ch
+                continue
+            if ch in ("(", "["):
+                level += 1
+            elif ch in (")", "]"):
+                level -= 1
+            elif ch == "=" and level == 0:
+                prev = stripped[i - 1] if i > 0 else ""
+                nxt = stripped[i + 1] if i + 1 < len(stripped) else ""
+                if nxt not in ("=", ">") and prev not in ("=", "<", ">", "/", "!"):
+                    return indent + i
+        return -1
+
+    has_trailing_newline = text.endswith("\n")
+    lines = text.rstrip("\n").split("\n")
+    out = []
+    i = 0
+    while i < len(lines):
+        eq = find_top_level_eq(lines[i])
+        if eq < 0:
+            out.append(lines[i])
+            i += 1
+            continue
+        indent = len(lines[i]) - len(lines[i].lstrip())
+        group = [(lines[i], eq)]
+        j = i + 1
+        while j < len(lines):
+            eq2 = find_top_level_eq(lines[j])
+            ind2 = len(lines[j]) - len(lines[j].lstrip())
+            if eq2 >= 0 and ind2 == indent:
+                group.append((lines[j], eq2))
+                j += 1
+            else:
+                break
+        if len(group) >= 2:
+            max_eq = max(eq_col for _, eq_col in group)
+            for line, eq_col in group:
+                lstripped = line.lstrip()
+                col = eq_col - indent  # index of '=' within lstripped
+                pad = max_eq - eq_col
+                out.append(" " * indent + lstripped[:col] + " " * pad + lstripped[col:])
+        else:
+            for line, _ in group:
+                out.append(line)
+        i = j
+    result = "\n".join(out)
+    if has_trailing_newline:
+        result += "\n"
+    return result
+
+
 def reformat_ffile(
     infile,
     outfile,
@@ -2049,6 +2128,7 @@ def reformat_ffile(
     orig_filename=None,
     indent_fypp=True,
     indent_mod=True,
+    align_assignments=False,
 ):
     """main method to be invoked for formatting a Fortran file."""
 
@@ -2057,6 +2137,7 @@ def reformat_ffile(
     # therefore we invoke reformat_ffile independently for:
     # 1) whitespace formatting
     # 2) indentation
+    # 3) (optional) assignment alignment
 
     if not orig_filename:
         orig_filename = infile.name
@@ -2118,6 +2199,10 @@ def reformat_ffile(
             indent_fypp,
             indent_mod,
         )
+
+    # 3) align consecutive assignments
+    if align_assignments:
+        newfile = io.StringIO(_align_consecutive_assignments(newfile.getvalue()))
 
     outfile.write(newfile.getvalue())
 
@@ -2929,6 +3014,7 @@ def process_args(args):
     args_out["format_decl"] = args.enable_decl
     args_out["indent_fypp"] = not args.disable_fypp
     args_out["indent_mod"] = not args.disable_indent_mod
+    args_out["align_assignments"] = args.align_assignments
 
     return args_out
 
@@ -3075,6 +3161,12 @@ def get_arg_parser(args={}):
         default="None",
         const=True,
         help="boolean, en-/disable whitespace for string concatenation operator //",
+    )
+    parser.add_argument(
+        "--align-assignments",
+        action="store_true",
+        default=False,
+        help="align consecutive assignment statements at their '=' sign",
     )
     parser.add_argument(
         "--strict-indent",
